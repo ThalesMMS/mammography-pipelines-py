@@ -27,6 +27,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for minimal environme
 from torch.utils.data import DataLoader
 
 from mammography.config import HP, TrainConfig
+from mammography.utils.config_loader import CONFIG_DIR
 from mammography.models.nets import filter_architectures_for_img_size
 from mammography.utils.class_modes import (
     CLASS_MODE_HELP,
@@ -147,7 +148,7 @@ def parse_args(argv: Sequence[str] | None = None):
     # AutoML-specific arguments
     parser.add_argument(
         "--automl-config",
-        default="configs/automl.yaml",
+        default=str(CONFIG_DIR / "automl.yaml"),
         help="YAML config file defining AutoML search space (default: configs/automl.yaml)",
     )
     parser.add_argument(

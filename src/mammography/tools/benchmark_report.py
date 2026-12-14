@@ -41,10 +41,10 @@ from mammography.tools.benchmark_render import (
     _write_master_tex,
 )
 from mammography.utils.class_modes import normalize_classes_mode
+from mammography.utils.config_loader import REPO_ROOT
 
 
 LOGGER = logging.getLogger("benchmark_report")
-REPO_ROOT = Path(__file__).resolve().parents[3]
 
 def expected_runs() -> list[ExpectedRun]:
     """Return the official 18-run matrix defined for the rerun battery."""

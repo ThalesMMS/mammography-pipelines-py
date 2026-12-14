@@ -17,7 +17,7 @@ from mammography.utils.config_loader import (
 )
 
 LOGGER = logging.getLogger("projeto")
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = _config_loader.REPO_ROOT
 yaml = _config_loader.yaml
 
 

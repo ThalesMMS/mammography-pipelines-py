@@ -1,0 +1,79 @@
+name: Build Python distributions
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.12'
+      - name: Match the release tag and prerelease flag to the package
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          if os.environ["TAG"] != "v" + version:
+              raise SystemExit(f"Expected tag v{version}")
+          if re.search(r"(a|b|rc)\d+$", version) and os.environ["PRERELEASE"] != "true":
+              raise SystemExit("Mark this version as a prerelease")
+          PY
+      - name: Build the wheel from the source distribution
+        run: |
+          python -m pip install uv==0.11.32
+          uv lock --check
+          uv tool run cffconvert@2.0.0 --validate
+          uv build --no-sources
+          uv tool run twine@7.0.0 check --strict dist/*.tar.gz dist/*.whl
+          cd dist
+          sha256sum *.tar.gz *.whl > SHA256SUMS.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: python-distributions
+          path: |
+            dist/*.tar.gz
+            dist/*.whl
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: python-distributions
+          path: dist
+      - name: Attach distributions to the published GitHub release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release upload "$TAG" *.tar.gz *.whl SHA256SUMS.txt

@@ -3,9 +3,8 @@ FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    UV_SYSTEM_PYTHON=1 \
     UV_NO_CACHE=1 \
-    PYTHONPATH=/app/src
+    PATH="/app/.venv/bin:$PATH"
 
 WORKDIR /app
 
@@ -27,10 +26,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 RUN python -m pip install --no-cache-dir uv
 
-COPY pyproject.toml uv.lock ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
+RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
-RUN uv sync --frozen --no-dev
+COPY configs ./configs
+RUN uv sync --locked --no-dev --no-editable
 
-COPY . .
-
-CMD ["python", "-m", "mammography.cli", "--help"]
+WORKDIR /work
+ENTRYPOINT ["mammography"]
+CMD ["--help"]

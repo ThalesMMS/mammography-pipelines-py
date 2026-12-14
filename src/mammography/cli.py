@@ -264,6 +264,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = _build_parser()
     args, forwarded = parser.parse_known_args(argv)
+    # The separator belongs to the wrapper, not the subcommand's parser.
+    if forwarded[:1] == ["--"]:
+        forwarded = forwarded[1:]
     if not args.command:
         parser.print_help()
         return 0

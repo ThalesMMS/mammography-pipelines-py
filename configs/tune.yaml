@@ -1,6 +1,6 @@
 # Default hyperparameter search space configuration for Optuna tuning.
 # This YAML defines the search space for automated hyperparameter optimization.
-# Use with: mammo tune --config configs/tune.yaml --n-trials <budget>
+# mammography tune --dataset archive --tune-config configs/tune.yaml --n-trials 10
 
 description: |
   Default search space for density classification with architecture selection.

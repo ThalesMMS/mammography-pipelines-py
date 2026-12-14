@@ -15,11 +15,18 @@ except Exception:  # pragma: no cover - PyYAML is not guaranteed to exist.
     yaml = None
 
 LOGGER = logging.getLogger("projeto")
-REPO_ROOT = Path(__file__).resolve().parents[3]
+_PACKAGE = Path(__file__).resolve().parents[1]
+# Source checkouts keep presets at the repository root. A wheel carries its own
+# presets, but input and output paths must stay relative to the caller.
+_IN_CHECKOUT = _PACKAGE.parent.name == "src" and (
+    _PACKAGE.parents[1] / "pyproject.toml"
+).is_file()
+REPO_ROOT = _PACKAGE.parents[1] if _IN_CHECKOUT else Path.cwd()
+CONFIG_DIR = (REPO_ROOT if _IN_CHECKOUT else _PACKAGE) / "configs"
 
 DEFAULT_CONFIGS: dict[str, Path | None] = {
-    "embed": REPO_ROOT / "configs" / "paths.yaml",
-    "train-density": REPO_ROOT / "configs" / "density.yaml",
+    "embed": CONFIG_DIR / "paths.yaml",
+    "train-density": CONFIG_DIR / "density.yaml",
     "eval-export": None,
     "visualize": None,
     "explain": None,

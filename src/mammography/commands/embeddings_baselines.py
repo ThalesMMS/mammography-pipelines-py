@@ -38,13 +38,13 @@ from sklearn.svm import LinearSVC, SVC
 from tqdm import tqdm
 
 from mammography.io.dicom import dicom_to_pil_rgb, is_dicom_path
+from mammography.utils.config_loader import REPO_ROOT
 from mammography.utils.numpy_warnings import (
     suppress_numpy_matmul_warnings,
     resolve_pca_svd_solver,
 )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
 CLASS_LABELS = {1, 2, 3, 4}
 
 

@@ -22,9 +22,9 @@ from typing import Any, Sequence
 
 from mammography.tools import eval_export_registry
 from mammography.tools import train_registry
+from mammography.utils.config_loader import REPO_ROOT
 
 LOGGER = logging.getLogger("eval_export")
-REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 @dataclass(frozen=True)

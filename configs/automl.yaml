@@ -1,6 +1,6 @@
 # Full AutoML search space configuration for automated hyperparameter optimization.
 # This YAML defines a comprehensive search space for end-to-end AutoML workflows.
-# Use with: mammo automl --config configs/automl.yaml --n-trials <budget>
+# mammography automl --dataset archive --automl-config configs/automl.yaml --n-trials 10
 
 description: |
   Comprehensive AutoML search space for density classification.

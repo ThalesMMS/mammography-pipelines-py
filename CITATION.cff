@@ -5,12 +5,10 @@ type: software
 authors:
   - family-names: "Mendonça Santos"
     given-names: "Thales Matheus"
-version: "1.0.0"
-date-released: "2026-02-04"
+version: "1.1.0a1"
 license: "MIT"
 repository-code: "https://github.com/ThalesMMS/mammography-pipelines-py"
 url: "https://github.com/ThalesMMS/mammography-pipelines-py#readme"
-commit: "476a1e6bb1f14cfd4309b26058db8da1101f2c1d"
 abstract: "Research software for mammography workflows focused on breast density analysis and reproducible reporting artifacts."
 keywords:
   - mammography
