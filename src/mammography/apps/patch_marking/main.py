@@ -21,13 +21,8 @@ def normalize_answer(answer: str) -> str:
     return unicodedata.normalize('NFKD', answer).encode('ascii', 'ignore').decode('ascii')
 
 def main():
-    script_dir = os.path.dirname(os.path.abspath(__file__)) 
-    # Heuristic for project root
-    project_root = os.path.abspath(os.path.join(script_dir, "../../../../../.."))
+    project_root = os.getcwd()
     default_archive_path = os.path.join(project_root, "archive")
-    if not os.path.isdir(default_archive_path):
-         project_root = os.getcwd()
-         default_archive_path = os.path.join(project_root, "archive")
 
     print(f"Looking for the 'archive' folder at: {default_archive_path}")
 
@@ -54,7 +49,7 @@ def main():
         # --- CLEANUP STEP ---
         cleanup_done = False
         while True:
-            answer_cleanup = normalize_answer(input("\nDo you want to DELETE all existing PNG files? (y/n): ").strip().lower())
+            answer_cleanup = normalize_answer(input("\nDo you want to DELETE recorded ROI crops? (y/n): ").strip().lower())
             if answer_cleanup in ['y', 'yes', 'n', 'no']: break
             print("Invalid response.")
         if answer_cleanup.startswith('y'):

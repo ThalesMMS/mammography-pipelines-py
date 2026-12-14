@@ -14,6 +14,11 @@ from mammography.apps.density_classifier.streamlit_app import run as run_streaml
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if argv and "--desktop" in argv:
+        from mammography.apps.density_classifier.main import main as run_desktop
+
+        run_desktop()
+        return 0
     return run_streamlit(argv)
 
 

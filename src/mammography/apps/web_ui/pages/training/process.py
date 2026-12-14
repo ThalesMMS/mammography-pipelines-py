@@ -43,6 +43,7 @@ _FLAG_OPTIONS = {
 
 _VALUE_OPTIONS = {
     "--dataset",
+    "--split-mode",
     "--csv",
     "--dicom-root",
     "--outdir",
@@ -99,6 +100,8 @@ def build_command_line(config: Mapping[str, Any]) -> list[str]:
     """Build the training argv list from UI configuration."""
     argv = ["mammography", "train-density"]
 
+    if config.get("split_mode"):
+        _append_value_arg(argv, "--split-mode", config["split_mode"])
     if config.get("dataset"):
         _append_value_arg(argv, "--dataset", config["dataset"])
     if config.get("csv") and config["csv"] != "classificacao.csv":

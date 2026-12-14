@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple
 import pandas as pd
 
 from ..io.dicom import DICOM_EXTS
+from ..utils.annotation_paths import classification_path
 from ..utils.security import redact_path, resolve_path
 
 logger = logging.getLogger(__name__)
@@ -238,10 +239,9 @@ def _find_metadata_files(directory: str) -> Dict[str, Optional[str]]:
     if not root_path.exists():
         return result
 
-    # Check for classificacao.csv (archive preset)
-    class_csv = root_path / "classificacao.csv"
+    class_csv = classification_path(root_path)
     if not class_csv.is_file() and root_path.name.lower() == "archive":
-        class_csv = root_path.parent / "classificacao.csv"
+        class_csv = classification_path(root_path.parent)
     if class_csv.is_file():
         result["classification_csv"] = str(class_csv)
         result["csv"] = str(class_csv)

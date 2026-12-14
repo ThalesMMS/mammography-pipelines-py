@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict
+
+from mammography.utils.annotation_paths import annotations_path, classification_path
 
 try:
     import streamlit as st
@@ -28,23 +31,33 @@ def render_data_section() -> Dict[str, Any]:
     col1, col2 = st.columns(2)
 
     with col1:
-        config["dataset"] = st.selectbox(
+        project = Path(st.session_state.get("annotation_root", Path.cwd())).resolve()
+        source = st.selectbox(
             "Dataset Preset",
-            options=["", "archive", "mamografias", "patches_completo"],
-            help="Preset dataset configuration (archive/mamografias/patches_completo)",
+            options=["", "archive", "mamografias", "patches_completo",
+                     "Labeled exams", "Annotated ROIs"],
+            help="Labeling presets use the project folder from the annotation pages.",
         )
-
-        config["csv"] = st.text_input(
-            "CSV Path",
-            value="classificacao.csv",
-            help="Path to CSV file, directory with featureS.txt, or manual path",
-        )
-
-        config["dicom_root"] = st.text_input(
-            "DICOM Root Path",
-            value="archive",
-            help="Root directory for DICOM files (used with classificacao.csv)",
-        )
+        if source in ("Labeled exams", "Annotated ROIs"):
+            patches = source == "Annotated ROIs"
+            labels = classification_path(project)
+            config["dataset"] = ""
+            config["csv"] = str(annotations_path(project) if patches else labels)
+            config["dicom_root"] = str(project / "archive")
+            config["split_mode"] = "patient"
+            st.caption(f"{config['csv']} · Split by patient")
+            if patches:
+                st.info(f"Each ROI inherits the exam density from {labels.name}.")
+        else:
+            config["dataset"] = source
+            config["csv"] = st.text_input(
+                "CSV Path", value="classificacao.csv",
+                help="Path to CSV file or directory with featureS.txt",
+            )
+            config["dicom_root"] = st.text_input(
+                "DICOM Root Path", value="archive",
+                help="Root directory for DICOM files",
+            )
 
         config["outdir"] = st.text_input(
             "Output Directory",

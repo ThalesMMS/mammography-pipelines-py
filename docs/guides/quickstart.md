@@ -65,6 +65,55 @@ you can use a CSV with `image_path` and `density_label` columns instead.
 Use `--csv labels.csv` to specify that file. The `mamografias` and
 `patches_completo` presets also accept `featureS.txt` metadata.
 
+## Label exams and annotate ROIs
+
+Launch `mammography web` and enter the directory containing `archive/` as the
+project root on either annotation page. Both tools expect `archive/train.csv`
+with one row per study. Folder names must match `AccessionNumber`, including
+leading zeros. The density tool only needs the first column. The following example works with both tools.
+
+```csv
+AccessionNumber,PatientID,Laterality,target
+EXAMPLE001,P001,L,0
+EXAMPLE002,P002,R,1
+```
+
+1. In **Density Labeling**, select **Load exams**. Review the views together.
+   Press 1–4 for density A–D or 5 to flag an issue. Each key saves and advances.
+2. In **ROI Annotation**, select **Load studies** and choose a DICOM. Click the
+   image to position the square, adjust the coordinates or size if needed, and
+   press Enter to save. Each crop defaults to 448 × 448 pixels. The PNG goes
+   next to its DICOM, and the annotation CSV records its source and coordinates.
+3. In **Training**, select **Labeled exams** or **Annotated ROIs** and generate
+   the command. Both presets use the selected project and split by patient.
+   The source DICOM must contain a patient ID for this split.
+
+The standalone browser commands are `mammography label-density` and
+`mammography label-patches`. For native windows, run these from the directory
+containing `archive/` with the package installed and the viewer extra enabled.
+
+```bash
+mammography label-density --desktop
+mammography label-patches --desktop
+```
+
+New projects use `classification.csv` and `annotations.csv`. Existing
+`classificacao.csv` and `markups.csv` stay in place and receive updates.
+If both names exist for either file, the English names take precedence.
+Backups include both names. Cleanup only deletes recorded ROI crops in
+the selected archive and is disabled when both ROI CSVs exist.
+
+For patch experiments, pass the annotation CSV directly. Keep the classification
+CSV beside it. The loader links each PNG to the **exam-level density** by
+accession. This is a weak label for the crop. The ROI coordinates and the
+`target` column do not establish a local diagnosis. Training skips unlabeled
+examples and excludes class 5 by default.
+
+```bash
+mammography train-density --csv annotations.csv --dicom-root archive --split-mode patient
+mammography embed --csv markups.csv --dicom-root archive
+```
+
 ## Extract, inspect and train
 
 ```bash

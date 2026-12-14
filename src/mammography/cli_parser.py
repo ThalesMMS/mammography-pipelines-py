@@ -370,7 +370,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     label_density_parser = subparsers.add_parser(
         "label-density",
-        help="Abre a interface de rotulagem de densidade.",
+        help="Abre a rotulagem de densidade no navegador ou com --desktop.",
     )
     _add_config_argument(
         label_density_parser,
@@ -379,7 +379,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     label_patches_parser = subparsers.add_parser(
         "label-patches",
-        help="Abre a interface de rotulagem de patches.",
+        help="Abre a rotulagem de patches no navegador ou com --desktop.",
     )
     _add_config_argument(
         label_patches_parser,

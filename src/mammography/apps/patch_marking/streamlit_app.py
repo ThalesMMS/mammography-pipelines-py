@@ -10,7 +10,8 @@
 
 from __future__ import annotations
 
-import csv
+import base64
+from io import BytesIO
 from pathlib import Path
 import sys
 import types
@@ -29,10 +30,14 @@ else:
     if getattr(st, "web", None) is None:
         st.web = types.SimpleNamespace(cli=types.SimpleNamespace())
 
-from .data_manager import DataManager
-from .dicom_loader import DicomImageLoader, apply_windowing
-from .roi_selector import RoiSelector
-from .utils import backup_pngs, cleanup_pngs
+from mammography.apps.patch_marking.data_manager import DataManager
+from mammography.apps.patch_marking.dicom_loader import DicomImageLoader, apply_windowing
+from mammography.apps.patch_marking.roi_selector import RoiSelector
+from mammography.apps.patch_marking.storage import (
+    _ensure_annotations_csv as _ensure_annotations_csv,
+    _save_roi,
+)
+from mammography.apps.patch_marking.utils import backup_pngs, cleanup_pngs
 
 
 def _require_streamlit() -> None:
@@ -51,91 +56,58 @@ def _guess_project_root() -> Path:
     return Path.cwd()
 
 
-def _ensure_annotations_csv(project_root: Path) -> Path:
-    path = project_root / "annotations.csv"
-    if not path.exists():
-        header = [
-            "AccessionNumber",
-            "DCM_Filename",
-            "Adjusted_ROI_Center_X",
-            "Adjusted_ROI_Center_Y",
-            "ROI_Size",
-            "Saved_PNG_Filename",
-        ]
-        path.write_text(",".join(header) + "\n", encoding="utf-8")
-    return path
-
-
 def _draw_roi_overlay(image: np.ndarray, bounds: tuple[int, int, int, int] | None) -> np.ndarray:
     if bounds is None:
         return image
     img = Image.fromarray(image).convert("RGB")
     draw = ImageDraw.Draw(img)
     xmin, ymin, xmax, ymax = bounds
-    draw.rectangle([xmin, ymin, xmax, ymax], outline="lime", width=3)
+    draw.rectangle([xmin, ymin, xmax - 1, ymax - 1], outline="lime", width=3)
     return np.array(img)
 
 
-def _save_roi(
-    project_root: Path,
-    folder_path: Path,
-    dicom_filename: str,
-    pixel_data: np.ndarray,
-    view_params: dict,
-    roi_selector: RoiSelector,
-) -> tuple[bool, str]:
-    if not roi_selector.is_defined():
-        return False, "ROI is not defined."
-    roi_float = roi_selector.extract_roi_from_image(pixel_data)
-    if roi_float is None:
-        return False, "Failed to extract ROI."
-    roi_uint8 = apply_windowing(
-        roi_float,
-        view_params["wc"],
-        view_params["ww"],
-        view_params["photometric"],
+def _clickable_image(overlay: np.ndarray) -> None:
+    """Map a click on the scaled preview back to the original DICOM pixels."""
+    image = Image.fromarray(overlay)
+    image.thumbnail((1400, 1600))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    preview = st.components.v2.component(
+        "roi_preview",
+        html='<img alt="DICOM with ROI overlay" style="width:100%;cursor:crosshair">',
+        js="""
+        export default function({ parentElement, data, setTriggerValue }) {
+            const img = parentElement.querySelector("img");
+            img.src = "data:image/png;base64," + data;
+            img.onclick = event => {
+                const r = img.getBoundingClientRect();
+                setTriggerValue("point", [(event.clientX-r.left)/r.width,
+                                          (event.clientY-r.top)/r.height]);
+            };
+        }
+        """,
     )
-    base_name = Path(dicom_filename).stem
-    output_path = None
-    png_filename = None
-    for idx in range(0, 1001):
-        suffix = "" if idx == 0 else f"_{idx}"
-        candidate = f"{base_name}{suffix}.png"
-        candidate_path = folder_path / candidate
-        if not candidate_path.exists():
-            output_path = candidate_path
-            png_filename = candidate
-            break
-    if output_path is None or png_filename is None:
-        return False, "Too many PNG files for this DICOM."
-    Image.fromarray(roi_uint8).save(output_path)
-    annotations_path = _ensure_annotations_csv(project_root)
-    xmin, ymin, xmax, ymax = roi_selector.current_roi_bounds or (0, 0, 0, 0)
-    adj_center_x = (xmin + xmax) / 2.0
-    adj_center_y = (ymin + ymax) / 2.0
-    row = [
-        folder_path.name,
-        dicom_filename,
-        adj_center_x,
-        adj_center_y,
-        roi_selector.roi_size,
-        png_filename,
-    ]
-    with open(annotations_path, mode="a", newline="", encoding="utf-8") as csvfile:
-        writer = csv.writer(csvfile)
-        writer.writerow(row)
-    return True, f"Saved {png_filename}"
+
+    height, width = overlay.shape[:2]
+
+    def move_center():
+        x, y = st.session_state.roi_preview.point
+        st.session_state.roi_center_x = min(width - 1, max(0, int(x * width)))
+        st.session_state.roi_center_y = min(height - 1, max(0, int(y * height)))
+
+    preview(
+        data=base64.b64encode(buffer.getvalue()).decode("ascii"),
+        key="roi_preview", on_point_change=move_center,
+    )
 
 
 def _ensure_session_defaults() -> None:
-    if "project_root" not in st.session_state:
-        st.session_state.project_root = str(_guess_project_root())
+    if "annotation_root" not in st.session_state:
+        st.session_state.annotation_root = str(_guess_project_root())
     if "target_filter" not in st.session_state:
         st.session_state.target_filter = "all"
     if "skip_pngs" not in st.session_state:
         st.session_state.skip_pngs = False
-    if "roi_size" not in st.session_state:
-        st.session_state.roi_size = 448
     if "dm" not in st.session_state:
         st.session_state.dm = None
     if "current_accession" not in st.session_state:
@@ -147,7 +119,7 @@ def _ensure_session_defaults() -> None:
 
 
 def _load_studies() -> None:
-    project_root = Path(st.session_state.project_root)
+    project_root = Path(st.session_state.annotation_root)
     archive_dir = project_root / "archive"
     if not archive_dir.is_dir():
         st.error(f"Archive directory not found: {archive_dir}")
@@ -167,7 +139,7 @@ def _load_studies() -> None:
     st.session_state.current_accession = None
     st.session_state.dicom_file = None
     st.session_state.roi_image_shape = None
-    st.session_state.index_input = dm.get_current_folder_index_display() or 1
+    st.session_state.patch_index = dm.get_current_folder_index_display() or 1
 
 
 def _reset_roi_center(height: int, width: int) -> None:
@@ -185,7 +157,12 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Dataset")
-        st.text_input("Project root", key="project_root")
+        st.session_state.annotation_root = st.text_input(
+            "Project root", value=st.session_state.annotation_root, key="patch_root"
+        )
+        archive = Path(st.session_state.annotation_root) / "archive"
+        if st.session_state.dm and Path(st.session_state.dm.archive_dir) != archive:
+            st.session_state.dm = None
         st.radio(
             "Target filter",
             options=["all", "target0"],
@@ -198,7 +175,7 @@ def main() -> None:
         st.divider()
         st.header("Backup & Cleanup")
         if st.button("Backup PNGs"):
-            project_root = Path(st.session_state.project_root)
+            project_root = Path(st.session_state.annotation_root)
             archive_dir = project_root / "archive"
             try:
                 dm = st.session_state.dm or DataManager(str(archive_dir))
@@ -206,19 +183,19 @@ def main() -> None:
                 st.success("Backup completed.")
             except Exception as exc:
                 st.error(str(exc))
-        confirm_cleanup = st.checkbox("Confirm cleanup (destructive)")
+        confirm_cleanup = st.checkbox("Delete saved ROI crops and their CSV entries")
         if st.button("Cleanup PNGs") and confirm_cleanup:
-            project_root = Path(st.session_state.project_root)
+            project_root = Path(st.session_state.annotation_root)
             archive_dir = project_root / "archive"
             try:
                 dm = st.session_state.dm or DataManager(str(archive_dir))
-                cleanup_pngs(
+                removed = cleanup_pngs(
                     str(archive_dir),
                     dm._all_valid_patient_folders,
                     str(project_root),
                     confirm=True,
                 )
-                st.success("Cleanup finished.")
+                st.success("Cleanup finished." if removed else "No recorded crops to remove.")
             except Exception as exc:
                 st.error(str(exc))
 
@@ -235,29 +212,16 @@ def main() -> None:
 
     col_prev, col_next, col_jump = st.columns([1, 1, 2])
     if col_prev.button("Previous") and dm.move_to_previous_folder():
-        st.session_state.current_accession = None
-        st.session_state.dicom_file = None
-        st.session_state.roi_image_shape = None
-        st.rerun()
+        st.session_state.patch_index = current_index - 1
     if col_next.button("Next") and dm.move_to_next_folder():
-        st.session_state.current_accession = None
-        st.session_state.dicom_file = None
-        st.session_state.roi_image_shape = None
-        st.rerun()
+        st.session_state.patch_index = current_index + 1
+    st.session_state.setdefault("patch_index", current_index)
     jump_value = col_jump.number_input(
-        "Study index",
-        min_value=1,
-        max_value=total,
-        value=current_index,
-        step=1,
-        key="index_input",
+        "Study index", min_value=1, max_value=total,
+        key="patch_index",
     )
-    if jump_value != current_index:
-        dm.current_folder_index = int(jump_value) - 1
-        st.session_state.current_accession = None
-        st.session_state.dicom_file = None
-        st.session_state.roi_image_shape = None
-        st.rerun()
+    dm.current_folder_index = int(jump_value) - 1
+    current_index = int(jump_value)
 
     details = dm.get_current_folder_details()
     if not details:
@@ -276,7 +240,7 @@ def main() -> None:
         st.warning("No DICOM files found in this folder.")
         return
 
-    if st.session_state.current_accession != accession:
+    if st.session_state.current_accession != accession or st.session_state.dicom_file not in dicom_files:
         st.session_state.current_accession = accession
         st.session_state.dicom_file = dicom_files[0]
         st.session_state.roi_image_shape = None
@@ -284,9 +248,6 @@ def main() -> None:
     dicom_file = st.selectbox(
         "DICOM file",
         dicom_files,
-        index=dicom_files.index(st.session_state.dicom_file)
-        if st.session_state.dicom_file in dicom_files
-        else 0,
         key="dicom_file",
     )
 
@@ -297,7 +258,7 @@ def main() -> None:
         st.session_state.dicom_loader = DicomImageLoader()
     loader: DicomImageLoader = st.session_state.dicom_loader
     pixel_data, view_params = loader.load_dicom_data(str(dicom_path))
-    if pixel_data is None or view_params is None:
+    if pixel_data is None or view_params is None or pixel_data.ndim != 2:
         st.error("Failed to load DICOM data.")
         return
 
@@ -309,7 +270,10 @@ def main() -> None:
     )
 
     height, width = image_uint8.shape[:2]
-    if st.session_state.roi_image_shape != (height, width):
+    if (st.session_state.roi_image_shape != (height, width)
+            or st.session_state.get("roi_source") != str(dicom_path)
+            or "roi_center_x" not in st.session_state):
+        st.session_state.roi_source = str(dicom_path)
         _reset_roi_center(height, width)
 
     col_image, col_controls = st.columns([3, 2])
@@ -317,7 +281,7 @@ def main() -> None:
         "ROI size",
         min_value=64,
         max_value=1024,
-        value=int(st.session_state.roi_size),
+        value=448,
         step=16,
         key="roi_size",
     )
@@ -325,7 +289,6 @@ def main() -> None:
         "Center X",
         min_value=0,
         max_value=width - 1,
-        value=int(st.session_state.roi_center_x),
         step=1,
         key="roi_center_x",
     )
@@ -333,7 +296,6 @@ def main() -> None:
         "Center Y",
         min_value=0,
         max_value=height - 1,
-        value=int(st.session_state.roi_center_y),
         step=1,
         key="roi_center_y",
     )
@@ -341,7 +303,9 @@ def main() -> None:
     roi_selector = RoiSelector(roi_size=int(roi_size))
     roi_selector.set_center(int(center_x), int(center_y), height, width)
     overlay = _draw_roi_overlay(image_uint8, roi_selector.current_roi_bounds)
-    col_image.image(overlay, caption="DICOM with ROI overlay", clamp=True, use_container_width=True)
+    with col_image:
+        _clickable_image(overlay)
+        st.caption("Click the image to move the ROI. Press Enter to save.")
 
     roi_preview = roi_selector.extract_roi_from_image(pixel_data)
     if roi_preview is not None:
@@ -353,9 +317,9 @@ def main() -> None:
         )
         col_controls.image(roi_preview_uint8, caption="ROI preview", clamp=True)
 
-    if col_controls.button("Save ROI"):
+    if col_controls.button("Save ROI", shortcut="Enter"):
         success, message = _save_roi(
-            Path(st.session_state.project_root),
+            Path(st.session_state.annotation_root),
             folder_path,
             dicom_file,
             pixel_data,

@@ -21,6 +21,7 @@ except ModuleNotFoundError:  # pragma: no cover - fallback for minimal environme
 import pydicom
 
 from ..io.dicom import DICOM_EXTS
+from ..utils.annotation_paths import classification_path
 from ..utils.security import redact_path, resolve_path, safe_child_path
 from .format_detection import (
     detect_dataset_format,
@@ -329,7 +330,7 @@ def _read_csv_with_encoding(csv_path: str) -> pd.DataFrame:
 
     for encoding in encodings:
         try:
-            df = pd.read_csv(csv_file, encoding=encoding)
+            df = pd.read_csv(csv_file, encoding=encoding, dtype={"AccessionNumber": str})
             if encoding != "utf-8":
                 logger.info(
                     f"Successfully read {redact_path(csv_file)} with {encoding} encoding"
@@ -472,10 +473,61 @@ def resolve_paths_from_preset(
     """Fill `csv_path` and `dicom_root` using the named preset when the user did not pass explicit paths."""
     if dataset and dataset in DATASET_PRESETS:
         preset = DATASET_PRESETS[dataset]
+        if dataset == "archive" and not csv_path:
+            labels = classification_path(Path(dicom_root or "archive").parent)
+            if labels.is_file():
+                csv_path = str(labels)
         csv_path = csv_path or preset.get("csv")
         if preset.get("dicom_root") and not dicom_root:
             dicom_root = preset.get("dicom_root")
     return csv_path, dicom_root
+
+
+def _load_annotated_patches(
+    annotations: pd.DataFrame,
+    csv_path: Path,
+    dicom_root: Optional[str],
+    exclude_class_5: bool,
+) -> pd.DataFrame:
+    """Pair saved crops with exam density and the metadata of their source view."""
+    archive = Path(dicom_root) if dicom_root else csv_path.parent / "archive"
+    labels_path = classification_path(csv_path.parent)
+    if not labels_path.is_file():
+        raise ValueError("Provide classification.csv or classificacao.csv beside the ROI CSV")
+    labels = _validate_schema(
+        CLASSIFICATION_SCHEMA, _read_csv_with_encoding(str(labels_path)), labels_path.name
+    )
+    labels = labels.set_index("AccessionNumber", verify_integrity=True)
+    densities = labels["Classification"].map(_coerce_classification_label)
+    rows = []
+    for item in annotations.itertuples(index=False):
+        acc = item.AccessionNumber
+        label = densities.get(acc)
+        if exclude_class_5 and label == 5:
+            continue
+        for name in (acc, item.DCM_Filename, item.Saved_PNG_Filename):
+            if not isinstance(name, str) or name in ("", ".", "..") or Path(name).name != name:
+                raise ValueError("Invalid annotation path component")
+        folder = safe_child_path(archive, acc)
+        png = safe_child_path(folder, item.Saved_PNG_Filename)
+        source = safe_child_path(folder, item.DCM_Filename)
+        if png.suffix.lower() != ".png" or not png.is_file():
+            raise ValueError("Missing or invalid annotated PNG file")
+        if source.suffix.lower() not in (".dcm", ".dicom") or not source.is_file():
+            raise ValueError("Missing or invalid source DICOM file")
+        view, patient_id = _extract_dicom_metadata(str(source))
+        rows.append(
+            {
+                "accession": acc,
+                "image_path": str(png),
+                "professional_label": label,
+                "view": view,
+                "patient_id": patient_id,
+            }
+        )
+    if not rows:
+        raise ValueError("No usable ROI annotations found")
+    return _validate_schema(DATASET_SCHEMA, pd.DataFrame(rows), csv_path.name)
 
 
 def load_dataset_dataframe(
@@ -552,6 +604,8 @@ def load_dataset_dataframe(
 
     # Read CSV with encoding detection
     df = _read_csv_with_encoding(csv_path)
+    if {"AccessionNumber", "DCM_Filename", "Saved_PNG_Filename"} <= set(df.columns):
+        return _load_annotated_patches(df, Path(csv_path), dicom_root, exclude_class_5)
 
     if "image_path" in df.columns:
         path_df, path_error = _try_schema(RAW_PATH_SCHEMA, df)

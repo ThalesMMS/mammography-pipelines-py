@@ -16,6 +16,11 @@ from mammography.apps.patch_marking.streamlit_app import run as run_streamlit
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    if argv and "--desktop" in argv:
+        from mammography.apps.patch_marking.main import main as run_desktop
+
+        run_desktop()
+        return 0
     return run_streamlit(argv)
 
 

@@ -20,20 +20,8 @@ def main():
         normalized = unicodedata.normalize('NFKD', text)
         return ''.join(ch for ch in normalized.lower() if not unicodedata.combining(ch)).strip()
 
-    # Assuming run from repo root or installed package
-    # If run as module, __file__ is inside src/mammography/apps/density_classifier/
-    # Project root (where archive is) is ../../../../.. if structure is mammography/src/mammography/apps/density_classifier
-    # But let's allow passing project root or inferring it.
-    
-    script_dir = os.path.dirname(os.path.abspath(__file__)) 
-    # heuristic: finding 'mammography-pipelines' or just going up until 'archive' is found
-    project_root = os.path.abspath(os.path.join(script_dir, "../../../../.."))
-    
+    project_root = os.getcwd()
     archive_path_check = os.path.join(project_root, "archive")
-    if not os.path.isdir(archive_path_check):
-         # Try current dir
-         project_root = os.getcwd()
-         archive_path_check = os.path.join(project_root, "archive")
 
     print(f"Checking for the 'archive' directory at: {archive_path_check}")
 
@@ -56,7 +44,10 @@ def main():
             if answer_backup in ['y', 'yes', 'n', 'no', 's', 'sim', 'nao']: break
             print("Invalid response.")
         if answer_backup.startswith(('y', 's')):
-            backup_classification_csv(project_root)
+            if dm.classification_csv_path.is_file():
+                backup_classification_csv(project_root)
+            else:
+                print("No classification CSV to back up.")
 
         while True:
             answer_filter_raw = input("\nShow ONLY exams that have not been classified yet? (y/n): ")

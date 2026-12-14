@@ -37,7 +37,8 @@ The wizard can launch real jobs. Its prompts and parts of the CLI help are in Po
 
 ## Work with your own data
 
-For the `archive` preset, put `classificacao.csv` next to `archive/`. The CSV
+For the `archive` preset, put `classification.csv` or `classificacao.csv` next to
+`archive/`. The CSV
 needs `AccessionNumber` and `Classification` columns. Each accession identifies
 a directory under `archive/`. The [quick start](docs/guides/quickstart.md)
 shows the directory layout and alternatives for PNG and JPEG collections.
@@ -51,6 +52,7 @@ uv run --locked mammography train-density --dataset archive --arch resnet50 --ep
 | --- | --- |
 | Inspect inputs and prepare images | `data-audit`, `preprocess`, `augment` |
 | Open the Streamlit dashboard | `web` |
+| Label exam density or mark ROIs | `label-density`, `label-patches` |
 | Extract and compare features | `embed`, `embeddings-baselines`, `visualize` |
 | Train and compare models | `train-density`, `cross-validate`, `tune`, `automl` |
 | Run an existing checkpoint | `inference`, `batch-inference` |
@@ -59,6 +61,14 @@ uv run --locked mammography train-density --dataset archive --arch resnet50 --ep
 See the [CLI recipes](docs/guides/cli-cheatsheet.md) for CC/MLO training,
 caching, cross-validation and report generation. The article workspace is
 external to this repository.
+
+### Label exams and save regions of interest
+
+Run `mammography web` and choose **Density Labeling** or **ROI Annotation** in
+the sidebar. Select the folder containing `archive/train.csv`. In **Training**,
+choose **Labeled exams** or **Annotated ROIs** to split by patient.
+The [annotation guide](docs/guides/quickstart.md#label-exams-and-annotate-rois)
+covers the desktop commands, CSV compatibility and the meaning of patch labels.
 
 ## Docker
 

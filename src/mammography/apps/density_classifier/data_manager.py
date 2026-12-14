@@ -8,15 +8,21 @@
 #
 """Data and caching helpers for the density classifier desktop UI."""
 
+import multiprocessing
 import os
-import pandas as pd
+from pathlib import Path
+import sys
 import threading
 import time
-from datetime import datetime
-import multiprocessing
-import sys
+
 import numpy as np
+import pandas as pd
+
+from mammography.utils.annotation_paths import classification_path
+
 from .dicom_loader import load_dicom_task
+from .utils import load_classifications, save_classification
+
 
 class DataManager:
     """Manage exam metadata and prefetch DICOM renders for the density UI."""
@@ -24,36 +30,13 @@ class DataManager:
         self.project_root = project_root
         self.archive_dir = os.path.join(self.project_root, "archive")
         self.train_csv_path = os.path.join(self.archive_dir, "train.csv")
-        self.classification_csv_path = os.path.join(self.project_root, "classification.csv")
-        legacy_classification_path = os.path.join(self.project_root, "classificacao.csv")
-        if not os.path.exists(self.classification_csv_path) and os.path.exists(legacy_classification_path):
-            try:
-                os.rename(legacy_classification_path, self.classification_csv_path)
-                print("Renamed legacy 'classificacao.csv' to 'classification.csv'.")
-            except OSError as exc:
-                print(f"Unable to rename legacy file: {exc}. Continuing with the original name.")
-                self.classification_csv_path = legacy_classification_path
+        self.classification_csv_path = classification_path(Path(project_root))
 
         self.patient_data_df = None
         self.classifications_df = None
         self._all_valid_patient_folders = []
         self.navigable_folders = []
         self.current_folder_index = -1
-
-        try:
-            multiprocessing.set_start_method('spawn', force=True)
-        except RuntimeError:
-            pass
-
-        self.manager = multiprocessing.Manager()
-        self.image_buffer = self.manager.dict()
-        num_workers = max(1, os.cpu_count() - 2)
-        self.pool = multiprocessing.Pool(processes=num_workers)
-        print(f"Created worker pool with {num_workers} processes.")
-        
-        self.pending_jobs = {}
-        self.control_thread_stop_event = threading.Event()
-        self.control_thread = threading.Thread(target=self._manage_buffer_jobs, daemon=True)
 
         if not os.path.isdir(self.archive_dir):
             raise FileNotFoundError(f"The 'archive' directory was not found at: {self.archive_dir}")
@@ -62,7 +45,19 @@ class DataManager:
 
         self._load_train_data()
         self._scan_patient_folders()
-        self._load_classifications()
+
+        self.classifications_df = load_classifications(self.classification_csv_path)
+
+        context = multiprocessing.get_context("spawn")
+        self.manager = context.Manager()
+        self.image_buffer = self.manager.dict()
+        num_workers = max(1, min(8, len(self._all_valid_patient_folders), (os.cpu_count() or 2) - 2))
+        self.pool = context.Pool(processes=num_workers)
+        print(f"Created worker pool with {num_workers} processes.")
+
+        self.pending_jobs = {}
+        self.control_thread_stop_event = threading.Event()
+        self.control_thread = threading.Thread(target=self._manage_buffer_jobs, daemon=True)
 
         self.navigable_folders = list(self._all_valid_patient_folders)
         if self.navigable_folders:
@@ -76,7 +71,8 @@ class DataManager:
     def shutdown_loader(self):
         print("Shutting down process pool...")
         self.control_thread_stop_event.set()
-        self.control_thread.join(timeout=2)
+        if self.control_thread.is_alive():
+            self.control_thread.join(timeout=2)
         self.pool.close()
         self.pool.join()
         self.manager.shutdown()
@@ -100,8 +96,8 @@ class DataManager:
                 if accession not in self.image_buffer and accession not in self.pending_jobs:
                     dicom_files = self.get_dicom_files(accession)
                     if dicom_files:
-                        file_path = os.path.join(self.archive_dir, accession, dicom_files[0])
-                        job = self.pool.apply_async(load_dicom_task, args=(file_path, accession, self.image_buffer))
+                        paths = [os.path.join(self.archive_dir, accession, name) for name in dicom_files]
+                        job = self.pool.apply_async(load_dicom_task, args=(paths, accession, self.image_buffer))
                         self.pending_jobs[accession] = job
                     else:
                         self.image_buffer[accession] = None
@@ -130,28 +126,8 @@ class DataManager:
         ]
         print(f"Found {len(self._all_valid_patient_folders)} valid patient folders with labels.")
 
-    def _load_classifications(self):
-        csv_name = os.path.basename(self.classification_csv_path)
-        try:
-            self.classifications_df = pd.read_csv(self.classification_csv_path, dtype={'AccessionNumber': str})
-            self.classifications_df.set_index('AccessionNumber', inplace=True)
-            print(f"Loaded '{csv_name}'. {len(self.classifications_df)} exams already classified.")
-        except FileNotFoundError:
-            print(f"File '{csv_name}' not found. Creating a new DataFrame.")
-            self.classifications_df = pd.DataFrame(columns=['Classification', 'ClassificationDate'])
-            self.classifications_df.index.name = 'AccessionNumber'
-        except Exception as e:
-            print(f"Error while loading '{csv_name}': {e}")
-            self.classifications_df = pd.DataFrame()
-
     def save_classification(self, accession_number: str, classification: int):
-        now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        self.classifications_df.loc[accession_number] = {'Classification': classification, 'ClassificationDate': now}
-        try:
-            self.classifications_df.to_csv(self.classification_csv_path)
-            print(f"Classification for {accession_number} saved as '{classification}'.")
-        except IOError as e:
-            print(f"ERROR: Failed to save to '{self.classification_csv_path}': {e}")
+        save_classification(self.classifications_df, self.classification_csv_path, accession_number, classification)
 
     def get_classification(self, accession_number: str) -> int | None:
         if accession_number in self.classifications_df.index:

@@ -81,6 +81,11 @@ def main() -> None:
     4. Switch between grid and table views for different perspectives
     5. Export filtered results for offline analysis
 
+    #### Density Labeling and ROI Annotation
+    Open **Density Labeling** to review all views and classify each exam.
+    Open **ROI Annotation** to select regions and save PNG crops.
+    Both pages use the same project folder containing `archive/train.csv`.
+
     #### 📊 Inference
     Upload mammography images and get instant BI-RADS density predictions.
     - **Upload files**: Support for DICOM (.dcm) and PNG/JPEG images

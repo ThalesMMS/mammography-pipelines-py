@@ -14,12 +14,13 @@ import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 import numpy as np
 import os
+from pathlib import Path
 from PIL import Image
-import csv
 
 from .data_manager import DataManager
 from .dicom_loader import DicomImageLoader, apply_windowing
 from .roi_selector import RoiSelector
+from .storage import _save_roi
 
 class ImageViewerUI:
     """Interactive matplotlib UI to navigate DICOMs and save ROI crops."""
@@ -54,11 +55,6 @@ class ImageViewerUI:
         self.roi_rect_patch = None
         self.save_status_text = None # Tracks the save confirmation message
 
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        project_root = os.path.dirname(script_dir)
-        self.annotations_csv_path = os.path.join(project_root, "annotations.csv")
-        self._initialize_annotations_csv()
-
         if self.data_manager.get_total_navigable_folders() > 0:
             print("Loading data from the first folder (after optional filtering)...")
             self.load_current_folder_data()
@@ -67,17 +63,6 @@ class ImageViewerUI:
             self.ax.text(0.5, 0.5, "No folders found\nfor the selected filters.",
                          ha='center', va='center', color='red', fontsize=12) 
 
-    def _initialize_annotations_csv(self):
-        header = ["AccessionNumber", "DCM_Filename", "Adjusted_ROI_Center_X", "Adjusted_ROI_Center_Y", "ROI_Size", "Saved_PNG_Filename"]
-        if not os.path.exists(self.annotations_csv_path):
-            try:
-                with open(self.annotations_csv_path, mode='w', newline='', encoding='utf-8') as csvfile:
-                    writer = csv.writer(csvfile)
-                    writer.writerow(header)
-                print(f"File '{self.annotations_csv_path}' created with header.")
-            except IOError as e:
-                print(f"Error creating or writing header to '{self.annotations_csv_path}': {e}")
-                
     def _clear_live_roi_preview(self, message=None):
         self.live_roi_preview_ax.clear()
         if message:
@@ -352,98 +337,21 @@ class ImageViewerUI:
             return
 
 
-        roi_data_float = self.roi_selector.extract_roi_from_image(self.dicom_pixel_data)
-        if roi_data_float is None:
-            print("Failed to extract ROI data.")
-            self._show_save_confirmation("Save failed: error extracting ROI.")
-            return
-            
-        roi_data_uint8 = apply_windowing(
-            roi_data_float,
-            self.dicom_view_params['wc'],
-            self.dicom_view_params['ww'],
-            self.dicom_view_params['photometric']
-        )
-
-        dicom_files = self.current_folder_details.get("dicom_files", [])
-        if not dicom_files:
-            print("Error: Unable to determine the current DICOM file name (empty list).")
-            self._show_save_confirmation("Save failed: no DICOM file.")
-            return
-        
-        safe_index = self.current_dicom_index % len(dicom_files)
-        current_dicom_filename = dicom_files[safe_index]
-        base_dicom_filename_no_ext = os.path.splitext(current_dicom_filename)[0]
-        
-        # Generate an incremental PNG filename
-        png_idx = 0
-        while True:
-            if png_idx == 0:
-                png_filename_candidate = f"{base_dicom_filename_no_ext}.png"
-            else:
-                png_filename_candidate = f"{base_dicom_filename_no_ext}_{png_idx}.png"
-            
-            output_path_candidate = os.path.join(self.current_folder_details["folder_path"], png_filename_candidate)
-
-            if not os.path.exists(output_path_candidate):
-                png_filename = png_filename_candidate
-                output_path = output_path_candidate
-                break
-            png_idx += 1
-            if png_idx > 1000: # Safety limit
-                print("Error: Too many PNG files with the same base name. Aborting.")
-                self._show_save_confirmation("Save failed: file limit reached.")
-                return
-
-        print(f"Determined output path: {output_path}")
-
+        folder = Path(self.current_folder_details["folder_path"])
+        dicom_file = self.current_folder_details["dicom_files"][self.current_dicom_index]
         try:
-            pil_image = Image.fromarray(roi_data_uint8)
-            pil_image.save(output_path)
-            print(f"ROI saved successfully to: {output_path}")
-
-            # Coordinates for the CSV (adjusted ROI center)
-            adj_center_x, adj_center_y = None, None
-            if self.roi_selector.current_roi_bounds:
-                xmin, ymin, xmax, ymax = self.roi_selector.current_roi_bounds
-                adj_center_x = (xmin + xmax) / 2.0
-                adj_center_y = (ymin + ymax) / 2.0
-            else: # Fallback, unlikely if is_defined() already passed
-                adj_center_x = self.roi_selector.roi_center_x 
-                adj_center_y = self.roi_selector.roi_center_y
-                print("Warning: current_roi_bounds unavailable for adjusted center, using original click.")
-
-
-            # Append entry to the CSV
-            try:
-                accession_number = self.current_folder_details['accession_number']
-                roi_size = self.roi_selector.roi_size
-                
-                csv_row = [accession_number, current_dicom_filename, adj_center_x, adj_center_y, roi_size, png_filename]
-                with open(self.annotations_csv_path, mode='a', newline='', encoding='utf-8') as csvfile:
-                    writer = csv.writer(csvfile)
-                    writer.writerow(csv_row)
-                print(f"Annotation registered in '{self.annotations_csv_path}'")
-            except KeyError as ke:
-                print(f"Key error while preparing data for CSV: {ke}. Check 'current_folder_details' and 'roi_selector'.")
-            except IOError as e:
-                print(f"I/O error while writing to '{self.annotations_csv_path}': {e}")
-            except Exception as e_csv:
-                print(f"Unexpected error while recording ROI data to the CSV: {e_csv}")
-
-
-            if png_filename not in self.current_folder_details['png_files']:
-                self.current_folder_details['png_files'].append(png_filename)
-                self.current_folder_details['png_files'].sort()
+            success, message = _save_roi(
+                folder.parent.parent, folder, dicom_file, self.dicom_pixel_data,
+                self.dicom_view_params, self.roi_selector,
+            )
+        except OSError as error:
+            self._show_save_confirmation(f"Save failed: {error}")
+            return
+        if success:
+            self.current_folder_details["png_files"] = self.data_manager.get_png_files(folder.name)
             self._update_png_sidebar()
-
             self.fig.canvas.draw_idle()
-            self._show_save_confirmation(f"Saved: {png_filename}")
-
-
-        except Exception as e:
-            print(f"Error saving PNG at '{output_path}': {e}")
-            self._show_save_confirmation(f"Error saving PNG: {e}")
+        self._show_save_confirmation(message)
 
     def _draw_roi_rect_patch(self):
         self._remove_roi_rect_patch()

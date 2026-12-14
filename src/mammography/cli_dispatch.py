@@ -195,6 +195,13 @@ def _run_module_passthrough(
         LOGGER.info("Dry-run habilitado; comando não será executado.")
         return 0
     handler = _resolve_entrypoint(module, entrypoint=entrypoint)
+    # Interactive tools use the caller's dataset directory even in an editable install.
+    if module in {
+        "mammography.commands.label_density",
+        "mammography.commands.label_patches",
+        "mammography.commands.web",
+    }:
+        return _invoke_entrypoint(handler, cmd_args)
     with _working_directory(REPO_ROOT):
         return _invoke_entrypoint(handler, cmd_args)
 
