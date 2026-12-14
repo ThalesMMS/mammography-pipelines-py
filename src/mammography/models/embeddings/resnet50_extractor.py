@@ -173,11 +173,11 @@ class ResNet50Extractor:
                 device_used=str(self.device)
             )
             
-            logger.info(f"Successfully extracted embedding for {preprocessed_tensor.image_id} in {extraction_time:.3f}s")
+            logger.info("Successfully extracted embedding in %.3fs", extraction_time)
             return embedding_vector
             
         except Exception as e:
-            logger.error(f"Error extracting embedding for {preprocessed_tensor.image_id}: {str(e)}")
+            logger.error("Error extracting embedding (%s)", type(e).__name__)
             return None
     
     def extract_embeddings_batch(self, preprocessed_tensors: List[PreprocessedTensor]) -> List[Optional[EmbeddingVector]]:
@@ -442,7 +442,7 @@ class ResNet50Extractor:
             return input_tensor
 
         except Exception as e:
-            logger.error(f"Error preparing input tensor: {str(e)}")
+            logger.error("Error preparing input tensor (%s)", type(e).__name__)
             return None
     
     def _apply_imagenet_normalization(self, tensor: torch.Tensor) -> torch.Tensor:
@@ -545,7 +545,7 @@ class ResNet50Extractor:
             return embedding_vectors
             
         except Exception as e:
-            logger.error(f"Error in batch extraction: {str(e)}")
+            logger.error("Error in batch extraction (%s)", type(e).__name__)
             return [None] * len(preprocessed_tensors)
     
     def get_model_info(self) -> Dict[str, Any]:

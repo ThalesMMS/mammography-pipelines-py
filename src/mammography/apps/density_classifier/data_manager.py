@@ -18,7 +18,11 @@ import time
 import numpy as np
 import pandas as pd
 
-from mammography.utils.annotation_paths import classification_path
+from mammography.utils.annotation_paths import (
+    annotation_child,
+    classification_path,
+    study_files,
+)
 
 from .dicom_loader import load_dicom_task
 from .utils import load_classifications, save_classification
@@ -28,8 +32,8 @@ class DataManager:
     """Manage exam metadata and prefetch DICOM renders for the density UI."""
     def __init__(self, project_root: str):
         self.project_root = project_root
-        self.archive_dir = os.path.join(self.project_root, "archive")
-        self.train_csv_path = os.path.join(self.archive_dir, "train.csv")
+        self.archive_dir = str(annotation_child(Path(project_root), "archive"))
+        self.train_csv_path = str(annotation_child(Path(self.archive_dir), "train.csv"))
         self.classification_csv_path = classification_path(Path(project_root))
 
         self.patient_data_df = None
@@ -122,7 +126,7 @@ class DataManager:
             return
         self._all_valid_patient_folders = [
             item for item in sorted(os.listdir(self.archive_dir))
-            if os.path.isdir(os.path.join(self.archive_dir, item)) and item in self.patient_data_df.index
+            if item in self.patient_data_df.index and annotation_child(Path(self.archive_dir), item).is_dir()
         ]
         print(f"Found {len(self._all_valid_patient_folders)} valid patient folders with labels.")
 
@@ -153,10 +157,7 @@ class DataManager:
         print(f"Total folders in this session: {len(self.navigable_folders)}")
 
     def get_dicom_files(self, accession_number: str) -> list:
-        folder_path = os.path.join(self.archive_dir, accession_number)
-        if not os.path.isdir(folder_path):
-            return []
-        return [f for f in sorted(os.listdir(folder_path)) if f.lower().endswith('.dcm')]
+        return study_files(Path(self.archive_dir), accession_number, ".dcm")
 
     def get_current_folder_details(self) -> dict | None:
         if not self.navigable_folders or self.current_folder_index < 0:

@@ -2,9 +2,9 @@ numpy==2.2.6
 pandas==2.3.3
 pandera==0.20.1
 pydantic==2.11.2
-pillow==12.2.0
+pillow==13.0.0
 matplotlib==3.10.6
-streamlit==1.54.0
+streamlit==1.68.0
 psutil==6.1.0
 pyyaml==6.0.2
 scikit-learn==1.7.2

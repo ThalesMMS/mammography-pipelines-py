@@ -9,8 +9,11 @@
 """Convenience wrapper around the archive folder to navigate studies and metadata."""
 
 import os
+from pathlib import Path
+
 import pandas as pd
 
+from mammography.utils.annotation_paths import annotation_child, study_files
 from mammography.utils.security import fingerprint_value, redact_path
 
 
@@ -28,8 +31,9 @@ class DataManager:
         Args:
             archive_dir_path (str): Path to the 'archive' directory.
         """
-        self.archive_dir = archive_dir_path
-        self.train_csv_path = os.path.join(self.archive_dir, "train.csv")
+        archive = Path(archive_dir_path)
+        self.archive_dir = str(annotation_child(archive.parent, archive.name))
+        self.train_csv_path = str(annotation_child(Path(self.archive_dir), "train.csv"))
 
         self.patient_data_df = None
         self._all_valid_patient_folders = []  # All valid folders that have labels
@@ -98,8 +102,9 @@ class DataManager:
 
         found_folders = []
         for item_name in sorted(os.listdir(self.archive_dir)):
-            item_path = os.path.join(self.archive_dir, item_name)
-            if os.path.isdir(item_path) and item_name in self.patient_data_df.index:
+            if item_name in self.patient_data_df.index and annotation_child(
+                Path(self.archive_dir), item_name
+            ).is_dir():
                 found_folders.append(item_name)
 
         self._all_valid_patient_folders = found_folders
@@ -121,16 +126,7 @@ class DataManager:
         Returns:
             list: A sorted list of file names.
         """
-        folder_path = os.path.join(self.archive_dir, accession_number)
-        if not os.path.isdir(folder_path):
-            return []
-
-        files = [
-            f
-            for f in sorted(os.listdir(folder_path))
-            if f.lower().endswith(extension.lower())
-        ]
-        return files
+        return study_files(Path(self.archive_dir), accession_number, extension)
 
     def get_dicom_files(self, accession_number: str) -> list:
         """Return the list of .dcm files for a patient."""
@@ -238,7 +234,7 @@ class DataManager:
             return None
 
         accession_number = self.navigable_folders[self.current_folder_index]
-        folder_path = os.path.join(self.archive_dir, accession_number)
+        folder_path = str(annotation_child(Path(self.archive_dir), accession_number))
         metadata = self.get_patient_info_from_df(accession_number)
 
         if metadata is None:  # Safety check; unlikely if _scan_patient_folders worked

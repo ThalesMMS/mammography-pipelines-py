@@ -10,14 +10,16 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import os
 from pathlib import Path
 import sys
-from typing import Sequence
-from functools import lru_cache
+from typing import TYPE_CHECKING, Sequence
 
-import numpy as np
 import pandas as pd
+
+if TYPE_CHECKING:
+    import numpy as np
 
 try:
     import streamlit as st
@@ -27,14 +29,26 @@ except Exception as exc:  # pragma: no cover - optional UI dependency
 else:
     _STREAMLIT_IMPORT_ERROR = None
 
+from mammography.apps.annotation_project import (
+    _guess_project_root as _guess_project_root,
+)
+from mammography.apps.annotation_project import (
+    select_project,
+)
 from mammography.apps.density_classifier.dicom_loader import load_view
 from mammography.apps.density_classifier.utils import (
     backup_classification_csv,
+)
+from mammography.apps.density_classifier.utils import (
     load_classifications as _load_classification_df,
+)
+from mammography.apps.density_classifier.utils import (
     save_classification as _save_classification,
 )
-from mammography.utils.annotation_paths import classification_path as _resolve_classification_path
-
+from mammography.utils.annotation_paths import annotation_child, study_files
+from mammography.utils.annotation_paths import (
+    classification_path as _resolve_classification_path,
+)
 
 LABELS = {
     1: "1 - Fatty",
@@ -52,17 +66,8 @@ def _require_streamlit() -> None:
         ) from _STREAMLIT_IMPORT_ERROR
 
 
-def _guess_project_root() -> Path:
-    candidates = [Path.cwd(), Path(__file__).resolve().parent]
-    for base in candidates:
-        for parent in [base, *base.parents]:
-            if (parent / "archive").is_dir():
-                return parent
-    return Path.cwd()
-
-
 def _load_train_accessions(archive_dir: Path) -> list[str]:
-    train_csv = archive_dir / "train.csv"
+    train_csv = annotation_child(archive_dir, "train.csv")
     if not train_csv.exists():
         raise FileNotFoundError(f"train.csv not found at {train_csv}")
     df = pd.read_csv(train_csv, dtype={"AccessionNumber": str})
@@ -72,16 +77,13 @@ def _load_train_accessions(archive_dir: Path) -> list[str]:
     folders = [
         name
         for name in sorted(os.listdir(archive_dir))
-        if (archive_dir / name).is_dir() and name in index
+        if name in index and annotation_child(archive_dir, name).is_dir()
     ]
     return folders
 
 
 def _get_dicom_files(archive_dir: Path, accession: str) -> list[str]:
-    folder = archive_dir / accession
-    if not folder.is_dir():
-        return []
-    return sorted([f for f in os.listdir(folder) if f.lower().endswith(".dcm")])
+    return study_files(archive_dir, accession, ".dcm")
 
 
 @lru_cache(maxsize=16)
@@ -93,8 +95,6 @@ def _load_dicom_image(path: str) -> tuple[np.ndarray | None, str | None]:
 
 
 def _ensure_session_defaults() -> None:
-    if "annotation_root" not in st.session_state:
-        st.session_state.annotation_root = str(_guess_project_root())
     if "accessions" not in st.session_state:
         st.session_state.accessions = []
     if "current_index" not in st.session_state:
@@ -105,13 +105,12 @@ def _ensure_session_defaults() -> None:
         st.session_state.classification_path = None
 
 
-def _load_exams() -> None:
-    project_root = Path(st.session_state.annotation_root)
-    archive_dir = project_root / "archive"
-    if not archive_dir.is_dir():
-        st.error(f"Archive directory not found: {archive_dir}")
-        return
+def _load_exams(project_root: Path) -> None:
     try:
+        archive_dir = annotation_child(project_root, "archive")
+        if not archive_dir.is_dir():
+            st.error("Archive directory not found.")
+            return
         folders = _load_train_accessions(archive_dir)
         classification_path = _resolve_classification_path(project_root)
         classification_df = _load_classification_df(classification_path)
@@ -134,7 +133,7 @@ def _set_index(new_index: int) -> None:
     st.session_state.density_index = new_index + 1
 
 
-def _apply_label(label: int) -> None:
+def _apply_label(label: int, project_root: Path) -> None:
     accessions: list[str] = st.session_state.accessions
     if not accessions:
         return
@@ -147,7 +146,15 @@ def _apply_label(label: int) -> None:
     if df is None or path is None:
         st.error("Dataset not loaded.")
         return
-    _save_classification(df, Path(path), accession, label)
+    try:
+        target = _resolve_classification_path(project_root)
+        if str(target) != path:
+            st.error("Reload the selected project before saving.")
+            return
+        _save_classification(df, target, accession, label)
+    except (OSError, ValueError):
+        st.error("Cannot save the classification CSV.")
+        return
     if st.session_state.show_only_unclassified:
         accessions.pop(index)
         if accessions:
@@ -187,24 +194,31 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Dataset")
-        st.session_state.annotation_root = st.text_input(
-            "Project root", value=st.session_state.annotation_root, key="density_root"
-        )
+        try:
+            project_root = select_project(st, "density_root")
+            archive_dir = annotation_child(project_root, "archive")
+        except (OSError, ValueError):
+            st.error("Invalid annotation project or linked archive.")
+            return
         st.checkbox(
             "Show only unclassified", value=True, key="show_only_unclassified",
-            on_change=_load_exams,
+            on_change=_load_exams, args=(project_root,),
         )
         if st.button("Load exams"):
-            _load_exams()
+            _load_exams(project_root)
         if st.button("Backup classification CSV"):
             try:
-                backup_classification_csv(st.session_state.annotation_root)
+                backup_classification_csv(str(project_root))
                 st.success("Backup completed.")
             except Exception as exc:
                 st.error(str(exc))
 
-    project_root = Path(st.session_state.annotation_root)
-    if st.session_state.classification_path != str(_resolve_classification_path(project_root)):
+    try:
+        csv_path = _resolve_classification_path(project_root)
+    except (OSError, ValueError):
+        st.error("Invalid classification CSV path.")
+        return
+    if st.session_state.classification_path != str(csv_path):
         st.info("Load exams to begin.")
         return
     accessions = st.session_state.accessions
@@ -236,16 +250,18 @@ def main() -> None:
     if current_label:
         st.info(f"Already labeled: {LABELS.get(current_label, str(current_label))}")
 
-    st.caption("Press 1–4 to save the exam density or 5 to flag an issue.")
+    st.caption("Press 1-4 to save the exam density or 5 to flag an issue.")
     class_cols = st.columns(5)
     for idx, label in enumerate(sorted(LABELS.keys())):
         class_cols[idx].button(
             LABELS[label], key=f"label_{label}", shortcut=str(label),
-            on_click=_apply_label, args=(label,),
+            on_click=_apply_label, args=(label, project_root),
         )
 
-    archive_dir = project_root / "archive"
-    _render_exam(archive_dir, accession)
+    try:
+        _render_exam(archive_dir, accession)
+    except (OSError, ValueError):
+        st.error("Cannot read the selected study.")
 
 
 def run(argv: Sequence[str] | None = None) -> int:

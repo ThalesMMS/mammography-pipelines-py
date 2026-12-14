@@ -11,7 +11,7 @@ screening or patient care. It includes no trained model or clinical dataset.
 
 ## Install from a checkout
 
-Use Python 3.11 or newer. Start in the repository root. The first sync installs
+Use Python 3.11.5 or newer. Start in the repository root. The first sync installs
 PyTorch and the scientific Python stack, which can require several GB.
 
 ```bash

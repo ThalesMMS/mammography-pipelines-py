@@ -1,5 +1,2 @@
---extra-index-url https://download.pytorch.org/whl/cu128
--r requirements-base.txt
-torch
-torchvision
-torchaudio
+-r requirements-gpu.txt
+torchaudio==2.11.1

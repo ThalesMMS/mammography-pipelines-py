@@ -1,6 +1,5 @@
 # Legacy install path. Prefer "uv sync --frozen" with uv.lock for reproducibility.
-# Note: PyTorch 2.10+ drops macOS x86_64 wheels. Intel Mac users should pin an
-# older torch version or switch to Apple Silicon.
+# The macOS wheels for this PyTorch release require Apple Silicon and macOS 14+.
 -r requirements/requirements-base.txt
-torch==2.12.0
-torchvision==0.27.0
+torch==2.13.0
+torchvision==0.28.0

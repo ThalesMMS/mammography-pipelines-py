@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from mammography.utils.annotation_paths import annotations_path
+from mammography.utils.annotation_paths import annotation_child, annotations_path
 
 from .dicom_loader import apply_windowing
 from .roi_selector import RoiSelector
@@ -23,7 +23,8 @@ def _ensure_annotations_csv(project_root: Path) -> Path:
             "ROI_Size",
             "Saved_PNG_Filename",
         ]
-        path.write_text(",".join(header) + "\n", encoding="utf-8")
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(",".join(header) + "\n")
     return path
 
 
@@ -46,13 +47,20 @@ def _save_roi(
         view_params["ww"],
         view_params["photometric"],
     )
-    base_name = Path(dicom_filename).stem
+    if folder_path.parent == project_root:
+        parent = project_root
+    elif folder_path.parent == project_root / "archive":
+        parent = annotation_child(project_root, "archive")
+    else:
+        raise ValueError("Study must belong to the selected project")
+    folder_path = annotation_child(parent, folder_path.name)
+    base_name = annotation_child(folder_path, dicom_filename).stem
     output_path = None
     png_filename = None
     for idx in range(0, 1001):
         suffix = "" if idx == 0 else f"_{idx}"
         candidate = f"{base_name}{suffix}.png"
-        candidate_path = folder_path / candidate
+        candidate_path = annotation_child(folder_path, candidate)
         if not candidate_path.exists():
             output_path = candidate_path
             png_filename = candidate

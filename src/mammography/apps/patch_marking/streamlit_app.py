@@ -30,14 +30,26 @@ else:
     if getattr(st, "web", None) is None:
         st.web = types.SimpleNamespace(cli=types.SimpleNamespace())
 
+from mammography.apps.annotation_project import (
+    _guess_project_root as _guess_project_root,
+)
+from mammography.apps.annotation_project import (
+    select_project,
+)
 from mammography.apps.patch_marking.data_manager import DataManager
-from mammography.apps.patch_marking.dicom_loader import DicomImageLoader, apply_windowing
+from mammography.apps.patch_marking.dicom_loader import (
+    DicomImageLoader,
+    apply_windowing,
+)
 from mammography.apps.patch_marking.roi_selector import RoiSelector
 from mammography.apps.patch_marking.storage import (
     _ensure_annotations_csv as _ensure_annotations_csv,
+)
+from mammography.apps.patch_marking.storage import (
     _save_roi,
 )
 from mammography.apps.patch_marking.utils import backup_pngs, cleanup_pngs
+from mammography.utils.annotation_paths import annotation_child
 
 
 def _require_streamlit() -> None:
@@ -45,15 +57,6 @@ def _require_streamlit() -> None:
         raise ImportError(
             "Streamlit is required to run the patch marking UI."
         ) from _STREAMLIT_IMPORT_ERROR
-
-
-def _guess_project_root() -> Path:
-    candidates = [Path.cwd(), Path(__file__).resolve().parent]
-    for base in candidates:
-        for parent in [base, *base.parents]:
-            if (parent / "archive").is_dir():
-                return parent
-    return Path.cwd()
 
 
 def _draw_roi_overlay(image: np.ndarray, bounds: tuple[int, int, int, int] | None) -> np.ndarray:
@@ -102,8 +105,6 @@ def _clickable_image(overlay: np.ndarray) -> None:
 
 
 def _ensure_session_defaults() -> None:
-    if "annotation_root" not in st.session_state:
-        st.session_state.annotation_root = str(_guess_project_root())
     if "target_filter" not in st.session_state:
         st.session_state.target_filter = "all"
     if "skip_pngs" not in st.session_state:
@@ -118,23 +119,19 @@ def _ensure_session_defaults() -> None:
         st.session_state.roi_image_shape = None
 
 
-def _load_studies() -> None:
-    project_root = Path(st.session_state.annotation_root)
-    archive_dir = project_root / "archive"
+def _load_studies(archive_dir: Path) -> None:
     if not archive_dir.is_dir():
         st.error(f"Archive directory not found: {archive_dir}")
         return
     try:
         dm = DataManager(str(archive_dir))
+        dm.filter_folders(
+            only_folders_without_pngs=st.session_state.skip_pngs,
+            target_value_filter=0 if st.session_state.target_filter == "target0" else None,
+        )
     except Exception as exc:
         st.error(str(exc))
         return
-    target_filter = st.session_state.target_filter
-    target_value = 0 if target_filter == "target0" else None
-    dm.filter_folders(
-        only_folders_without_pngs=st.session_state.skip_pngs,
-        target_value_filter=target_value,
-    )
     st.session_state.dm = dm
     st.session_state.current_accession = None
     st.session_state.dicom_file = None
@@ -157,11 +154,13 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Dataset")
-        st.session_state.annotation_root = st.text_input(
-            "Project root", value=st.session_state.annotation_root, key="patch_root"
-        )
-        archive = Path(st.session_state.annotation_root) / "archive"
-        if st.session_state.dm and Path(st.session_state.dm.archive_dir) != archive:
+        try:
+            project_root = select_project(st, "patch_root")
+            archive_dir = annotation_child(project_root, "archive")
+        except (OSError, ValueError):
+            st.error("Invalid annotation project or linked archive.")
+            return
+        if st.session_state.dm and Path(st.session_state.dm.archive_dir) != archive_dir:
             st.session_state.dm = None
         st.radio(
             "Target filter",
@@ -171,12 +170,10 @@ def main() -> None:
         )
         st.checkbox("Skip folders with existing PNGs", key="skip_pngs")
         if st.button("Load studies"):
-            _load_studies()
+            _load_studies(archive_dir)
         st.divider()
         st.header("Backup & Cleanup")
         if st.button("Backup PNGs"):
-            project_root = Path(st.session_state.annotation_root)
-            archive_dir = project_root / "archive"
             try:
                 dm = st.session_state.dm or DataManager(str(archive_dir))
                 backup_pngs(str(archive_dir), dm._all_valid_patient_folders, str(project_root))
@@ -185,8 +182,6 @@ def main() -> None:
                 st.error(str(exc))
         confirm_cleanup = st.checkbox("Delete saved ROI crops and their CSV entries")
         if st.button("Cleanup PNGs") and confirm_cleanup:
-            project_root = Path(st.session_state.annotation_root)
-            archive_dir = project_root / "archive"
             try:
                 dm = st.session_state.dm or DataManager(str(archive_dir))
                 removed = cleanup_pngs(
@@ -223,7 +218,11 @@ def main() -> None:
     dm.current_folder_index = int(jump_value) - 1
     current_index = int(jump_value)
 
-    details = dm.get_current_folder_details()
+    try:
+        details = dm.get_current_folder_details()
+    except (OSError, ValueError):
+        st.error("Cannot read the selected study.")
+        return
     if not details:
         st.warning("No folder details available.")
         return
@@ -252,7 +251,10 @@ def main() -> None:
     )
 
     folder_path = Path(details["folder_path"])
-    dicom_path = folder_path / dicom_file
+    if dicom_file not in dicom_files:
+        st.error("Invalid DICOM selection.")
+        return
+    dicom_path = annotation_child(folder_path, dicom_file)
 
     if "dicom_loader" not in st.session_state:
         st.session_state.dicom_loader = DicomImageLoader()
@@ -318,14 +320,18 @@ def main() -> None:
         col_controls.image(roi_preview_uint8, caption="ROI preview", clamp=True)
 
     if col_controls.button("Save ROI", shortcut="Enter"):
-        success, message = _save_roi(
-            Path(st.session_state.annotation_root),
-            folder_path,
-            dicom_file,
-            pixel_data,
-            view_params,
-            roi_selector,
-        )
+        try:
+            success, message = _save_roi(
+                project_root,
+                folder_path,
+                dicom_file,
+                pixel_data,
+                view_params,
+                roi_selector,
+            )
+        except (OSError, ValueError):
+            st.error("Cannot save the ROI in this project.")
+            return
         if success:
             st.success(message)
         else:

@@ -8,14 +8,17 @@
 #
 # src/utils.py
 
-import shutil
-import datetime
 import csv
-import unicodedata
+import datetime
 from pathlib import Path
+import shutil
+import unicodedata
 
-from mammography.utils.annotation_paths import annotations_path
-from mammography.utils.security import safe_child_path
+from mammography.utils.annotation_paths import (
+    annotation_child,
+    annotations_path,
+    study_files,
+)
 
 # --- Helper Functions for Backup and Cleanup ---
 
@@ -28,25 +31,31 @@ def _normalize_choice(choice: str) -> str:
 def backup_pngs(archive_path: str, patient_folders: list, project_root: str):
     """Back up both annotation filenames and the PNGs in the selected studies."""
     root = Path(project_root)
+    archive = annotation_child(root, "archive")
+    if Path(archive_path) != archive:
+        raise ValueError("Archive must belong to the selected project")
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    target = root / "png_backups" / f"backup_{timestamp}"
+    target = annotation_child(root, "png_backups") / f"backup_{timestamp}"
     target.mkdir(parents=True)
     for name in ("annotations.csv", "markups.csv"):
-        if (root / name).is_file():
-            shutil.copy2(root / name, target / name)
+        source = annotation_child(root, name)
+        if source.is_file():
+            shutil.copy2(source, target / name)
     for accession in patient_folders:
-        folder = safe_child_path(archive_path, accession)
-        for image in folder.iterdir():
-            if image.is_file() and image.suffix.lower() == ".png":
-                destination = safe_child_path(target, accession)
-                destination.mkdir(exist_ok=True)
-                shutil.copy2(image, destination / image.name)
+        folder = annotation_child(archive, accession)
+        for name in study_files(archive, accession, ".png"):
+            destination = annotation_child(target, accession)
+            destination.mkdir(exist_ok=True)
+            shutil.copy2(folder / name, destination / name)
     print(f"Backup completed: {target}")
 
 
 def cleanup_pngs(archive_path: str, patient_folders: list, project_root: str, confirm: bool = False):
     """Remove only recorded crops from the selected studies, leaving other PNGs intact."""
     root = Path(project_root)
+    archive = annotation_child(root, "archive")
+    if Path(archive_path) != archive:
+        raise ValueError("Archive must belong to the selected project")
     path = annotations_path(root)
     if not path.is_file():
         return False
@@ -73,10 +82,8 @@ def cleanup_pngs(archive_path: str, patient_folders: list, project_root: str, co
             name = row["Saved_PNG_Filename"]
             if not name or Path(name).name != name or Path(name).suffix.lower() != ".png":
                 raise ValueError("Invalid ROI filename")
-            folder = safe_child_path(archive_path, accession)
-            if (folder / name).is_symlink():
-                raise ValueError("Cannot remove a linked ROI")
-            crops.append(safe_child_path(folder, name))
+            folder = annotation_child(archive, accession)
+            crops.append(annotation_child(folder, name))
     if not crops:
         return False
     for crop in crops:

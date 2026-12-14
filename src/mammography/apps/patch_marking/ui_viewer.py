@@ -344,7 +344,7 @@ class ImageViewerUI:
                 folder.parent.parent, folder, dicom_file, self.dicom_pixel_data,
                 self.dicom_view_params, self.roi_selector,
             )
-        except OSError as error:
+        except (OSError, ValueError) as error:
             self._show_save_confirmation(f"Save failed: {error}")
             return
         if success:

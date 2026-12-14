@@ -1,5 +1,6 @@
 """Exercise the two labeling tools against one synthetic archive."""
 
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -200,3 +201,28 @@ st.session_state.result = render_data_section()
     assert config["csv"] == str(archive / filename)
     assert config["dicom_root"] == str(archive / "archive")
     assert config["split_mode"] == "patient"
+
+
+@pytest.mark.parametrize(
+    "script,key,load",
+    [
+        ("density_classifier", "density_root", "Load exams"),
+        ("patch_marking", "patch_root", "Load studies"),
+    ],
+)
+def test_server_selects_annotation_projects(archive, monkeypatch, script, key, load):
+    empty = archive / "empty"
+    empty.mkdir()
+    monkeypatch.setenv(
+        "MAMMOGRAPHY_ANNOTATION_ROOTS", os.pathsep.join(map(str, [empty, archive]))
+    )
+    app = open_app(f"{script}/streamlit_app.py")
+    assert not app.text_input
+    assert app.session_state.annotation_root == str(empty)
+    app.selectbox(key=key).select(1).run()
+    assert app.session_state.annotation_root == str(archive)
+    click(app, load)
+    assert any("007" in c.value for c in app.caption)
+    app.selectbox(key=key).select(0).run()
+    assert not app.exception
+    assert not any("007" in c.value for c in app.caption)

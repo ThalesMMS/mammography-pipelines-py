@@ -8,16 +8,17 @@
 #
 """Small utility helpers used by the density classifier UI."""
 
-import shutil
 import datetime
 from pathlib import Path
+import shutil
 
 import pandas as pd
 
-from mammography.utils.annotation_paths import classification_path
+from mammography.utils.annotation_paths import annotation_child, classification_path
 
 
 def load_classifications(path: Path) -> pd.DataFrame:
+    path = annotation_child(path.parent, path.name)
     if path.exists():
         df = pd.read_csv(path, dtype={"AccessionNumber": str})
         if not {"AccessionNumber", "Classification"} <= set(df.columns):
@@ -29,6 +30,7 @@ def load_classifications(path: Path) -> pd.DataFrame:
 
 
 def save_classification(df, path: Path, accession: str, label: int) -> None:
+    path = annotation_child(path.parent, path.name)
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     df.loc[accession, ["Classification", "ClassificationDate"]] = [label, timestamp]
     df.to_csv(path)
@@ -43,9 +45,10 @@ def backup_classification_csv(project_root: str):
     if not source.is_file():
         raise FileNotFoundError("No classification CSV to back up.")
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    target = root / "backups" / f"backup_classification_{timestamp}"
+    target = annotation_child(root, "backups") / f"backup_classification_{timestamp}"
     target.mkdir(parents=True)
     for name in ("classification.csv", "classificacao.csv"):
-        if (root / name).is_file():
-            shutil.copy2(root / name, target / name)
+        source = annotation_child(root, name)
+        if source.is_file():
+            shutil.copy2(source, target / name)
     print(f"Backup completed: {target}")

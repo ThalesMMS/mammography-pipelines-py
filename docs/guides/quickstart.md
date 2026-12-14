@@ -5,7 +5,7 @@ You can inspect the CLI without a dataset, checkpoint or GPU.
 
 ## Install
 
-From the repository root, use Python 3.11 or newer and the committed lockfile.
+From the repository root, use Python 3.11.5 or newer and the committed lockfile.
 
 ```bash
 python -m pip install uv
@@ -67,8 +67,14 @@ Use `--csv labels.csv` to specify that file. The `mamografias` and
 
 ## Label exams and annotate ROIs
 
-Launch `mammography web` and enter the directory containing `archive/` as the
-project root on either annotation page. Both tools expect `archive/train.csv`
+Launch `mammography web` from the project directory containing `archive/`.
+To offer a choice of projects, set `MAMMOGRAPHY_ANNOTATION_ROOTS` on the
+server before launch. Separate project directories with `;` on Windows or
+`:` on Linux and macOS. Every user of this server can annotate any listed
+project. Use ordinary files and directories inside each project. The tools
+reject linked studies, annotation files and backup directories.
+
+Both tools expect `archive/train.csv`
 with one row per study. Folder names must match `AccessionNumber`, including
 leading zeros. The density tool only needs the first column. The following example works with both tools.
 
