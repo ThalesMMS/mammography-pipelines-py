@@ -14,7 +14,7 @@ imageio==2.37.2
 tifffile==2025.12.20
 lazy-loader==0.4
 tqdm==4.67.1
-pyarrow==23.0.1; python_version < "3.14"
+pyarrow==26.0.1; python_version < "3.14"
 pydicom==3.0.2
 pylibjpeg==2.1.0
 pylibjpeg-libjpeg==2.3.0
